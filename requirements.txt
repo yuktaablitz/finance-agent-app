@@ -1,0 +1,4 @@
+# Hosted demo (Vercel). Local development uses backend/requirements.txt.
+fastapi
+python-dotenv
+google-genai

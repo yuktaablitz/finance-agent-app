@@ -4,6 +4,19 @@ A multi-agent personal-finance assistant API. One `/chat` endpoint routes each m
 (spending, budgeting, investing or general), adapts its tone to the user, remembers past interactions, and warns about
 the "payday effect" (overspending in the days right after payday).
 
+## Try it online
+
+`index.html` is a chat UI for the agents, and `api/index.py` serves the backend under `/api`; both deploy together on
+Vercel (free). Pick a tone, tap an example or type a question, and each reply shows which agent answered. Tap
+"I just got paid" to see the payday-effect warning.
+
+Deploy your own copy:
+1. Create a free Gemini API key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+2. Import this repo at [vercel.com/new](https://vercel.com/new), add the environment variable `GEMINI_API_KEY`, and deploy.
+
+Without a key the app still runs: routing, tone and memory work, and replies say Gemini isn't connected.
+Memory lives in the server process, so on a serverless host it can reset between visits.
+
 ## How it works
 
 ```

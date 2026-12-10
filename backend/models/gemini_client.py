@@ -26,6 +26,9 @@ class GeminiClient:
 
     def generate(self, prompt: str) -> str:
         if self._client is None:
-            return f"Gemini response for: {prompt}"
+            return ("Gemini isn't connected on this server (no GEMINI_API_KEY), so this is a placeholder reply. "
+                    "The routing, tone and memory shown here are live.")
+        # Keep replies chat-sized for the web UI.
+        prompt = f"{prompt}\n\nReply in under 150 words, in plain language."
         response = self._client.models.generate_content(model=self.model, contents=prompt)
         return response.text

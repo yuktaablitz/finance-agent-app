@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finance Agent: multi-agent money coach</title>
+<style>
+  :root { --bg:#f3f6f4; --card:#fff; --ink:#15241c; --muted:#56655c; --line:#d5ddd7; --green:#1e7a4f; --red:#c2412f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 18px 120px; }
+  h1 { font-size: 2rem; margin: 0 0 6px; letter-spacing: -0.02em; }
+  .lede { color: var(--muted); margin: 0 0 20px; max-width: 62ch; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px; }
+  .seg { display:inline-flex; background:var(--card); border:1px solid var(--line); border-radius:999px; padding:3px; }
+  .seg button { border:0; background:none; padding:7px 14px; border-radius:999px; cursor:pointer; font:inherit; font-size:.92rem; color:var(--muted); }
+  .seg button[aria-pressed="true"] { background:var(--green); color:#fff; }
+  .chip { border:1px solid var(--line); background:var(--card); border-radius:999px; padding:7px 14px; font:inherit; font-size:.92rem; cursor:pointer; }
+  .chip:hover { border-color: var(--green); color: var(--green); }
+  .examples { display:flex; flex-wrap:wrap; gap:8px; margin: 8px 0 18px; }
+  #log { display:flex; flex-direction:column; gap:12px; }
+  .msg { max-width: 82%; padding: 12px 14px; border-radius: 14px; white-space: pre-wrap; }
+  .me { align-self: flex-end; background: var(--ink); color: #fff; border-bottom-right-radius: 4px; }
+  .bot { align-self: flex-start; background: var(--card); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .meta { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
+  .tag { font-size:.78rem; padding:2px 8px; border-radius:999px; background:#e3efe7; color:var(--green); font-weight:600; }
+  .warn { margin-top:8px; padding:8px 10px; border-radius:10px; background:#fdecea; color:var(--red); font-size:.92rem; }
+  form { position:fixed; left:0; right:0; bottom:0; background:linear-gradient(transparent, var(--bg) 30%); padding: 22px 18px 18px; }
+  .bar { max-width:860px; margin:0 auto; display:flex; gap:8px; }
+  .bar input { flex:1; padding:13px 14px; border-radius:12px; border:1px solid var(--line); font:inherit; background:#fff; }
+  .bar button { padding:0 18px; border-radius:12px; border:0; background:var(--green); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+  .bar button:disabled { opacity:.6; }
+  .note { font-size:.85rem; color:var(--muted); }
+  a { color: var(--green); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Finance Agent</h1>
+  <p class="lede">A multi-agent personal-finance coach. Each message goes to one of four specialist agents (spending,
+    budgeting, investing or general) that answers with Gemini in the tone you pick, remembers your past turns, and
+    warns about overspending right after payday.</p>
+
+  <div class="controls">
+    <span class="note">Tone:</span>
+    <div class="seg" role="group" aria-label="Tone">
+      <button type="button" data-tone="supportive" aria-pressed="true">Supportive</button>
+      <button type="button" data-tone="zen_coach" aria-pressed="false">Zen coach</button>
+      <button type="button" data-tone="tough_love" aria-pressed="false">Tough love</button>
+    </div>
+    <button type="button" class="chip" id="payday">I just got paid</button>
+  </div>
+  <div class="examples" aria-label="Try one">
+    <button type="button" class="chip ex">Help me budget $2,000 for next month</button>
+    <button type="button" class="chip ex">I spend too much on food delivery, what should I do?</button>
+    <button type="button" class="chip ex">Should I invest in index funds or individual stocks?</button>
+    <button type="button" class="chip ex">How big should my emergency fund be?</button>
+  </div>
+  <div id="log" aria-live="polite"></div>
+  <p class="note" style="margin-top:24px">Built by Yuktaa Sri Addanki and Hemanth Sai Kosari · FastAPI, Gemini, Python ·
+    <a href="https://github.com/yuktaablitz/finance-agent-app">source on GitHub</a>. Educational demo, not financial advice.</p>
+</main>
+<form id="f">
+  <div class="bar">
+    <input id="q" autocomplete="off" placeholder="Ask about spending, budgeting or investing" aria-label="Message">
+    <button id="send">Send</button>
+  </div>
+</form>
+<script>
+{
+  const API = new URLSearchParams(location.search).get('api') || '/api';
+  let userId;
+  try { userId = localStorage.getItem('fa_user') || crypto.randomUUID(); localStorage.setItem('fa_user', userId); }
+  catch { userId = 'web-' + Math.random().toString(36).slice(2); }
+  let tone = 'supportive';
+  const log = document.getElementById('log');
+  const AGENTS = { spending: 'Spending agent', budgeting: 'Budgeting agent', investing: 'Investing agent', general: 'General agent' };
+
+  function bubble(cls, text) {
+    const d = document.createElement('div');
+    d.className = 'msg ' + cls;
+    d.textContent = text;
+    log.appendChild(d);
+    d.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    return d;
+  }
+
+  async function send(message, isPayday = false) {
+    if (!message.trim()) return;
+    bubble('me', message);
+    const wait = bubble('bot', 'Thinking…');
+    document.getElementById('send').disabled = true;
+    try {
+      const r = await fetch(API + '/chat', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId, message, personality: tone, is_payday: isPayday }),
+      });
+      if (!r.ok) throw new Error('The server answered ' + r.status);
+      const data = await r.json();
+      wait.textContent = '';
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      for (const t of [AGENTS[data.agent_used] || data.agent_used, (data.tone || '').replace('_', ' ')]) {
+        if (!t) continue;
+        const s = document.createElement('span'); s.className = 'tag'; s.textContent = t; meta.appendChild(s);
+      }
+      wait.appendChild(meta);
+      const body = document.createElement('div');
+      const resp = data.response;
+      body.textContent = (resp && typeof resp === 'object') ? (resp.response ?? JSON.stringify(resp)) : String(resp ?? '');
+      wait.appendChild(body);
+      if (data.payday_effect && data.payday_effect.warning) {
+        const w = document.createElement('div'); w.className = 'warn';
+        w.textContent = data.payday_effect.warning + (data.payday_effect.suggestion ? ' ' + data.payday_effect.suggestion : '');
+        wait.appendChild(w);
+      }
+    } catch (e) {
+      wait.textContent = "Couldn't reach the agents: " + e.message;
+    } finally {
+      document.getElementById('send').disabled = false;
+    }
+  }
+
+  document.getElementById('f').addEventListener('submit', e => {
+    e.preventDefault();
+    const q = document.getElementById('q');
+    send(q.value); q.value = '';
+  });
+  document.querySelectorAll('.ex').forEach(b => b.addEventListener('click', () => send(b.textContent)));
+  document.getElementById('payday').addEventListener('click', () => send('I just got paid today', true));
+  document.querySelectorAll('[data-tone]').forEach(b => b.addEventListener('click', () => {
+    tone = b.dataset.tone;
+    document.querySelectorAll('[data-tone]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  }));
+}
+</script>
+</body>
+</html>
